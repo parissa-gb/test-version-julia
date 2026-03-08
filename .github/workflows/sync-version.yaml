@@ -1,0 +1,57 @@
+name: Sync myFile.txt version from latest release
+
+on:
+  pull_request:
+    # Only trigger on PRs that are opened (add updates to existing PRs, ... if needed)
+    types: [opened] #, synchronize, reopened, ready_for_review
+
+permissions:
+  contents: write
+
+jobs:
+  sync-version:
+    # no loop
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+
+    steps:
+      # Checkout the PR branch to make changes
+      - name: Checkout PR branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+
+      - name: Get latest release tag
+        # Use shell to capture output and set output var
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Gets the latest release tag_name, e.g. "v1.0.0"
+          TAG=$(gh api repos/${{ github.repository }}/releases/latest --jq .tag_name)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Update myFile.txt version line
+        # use sed to replace with previous output (shell)
+        run: |
+          TAG="${{ steps.latest.outputs.tag }}"
+          # Replace ONLY the version number after the prefix, keep the rest of the line intact
+          sed -i -E "s/^(version of the repository is: ).*$/\1${TAG}/" myFile.txt
+
+          echo "Updated file content:"
+          cat myFile.txt
+
+      - name: Commit & push if changed
+        # Commit and push changes if there are any
+        run: |
+          if git diff --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+          git add myFile.txt
+          git commit -m "chore: sync version to latest release (${{ steps.latest.outputs.tag }})"
+          git push
